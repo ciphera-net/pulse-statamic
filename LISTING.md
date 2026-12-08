@@ -82,7 +82,7 @@ On a multi-site install, every setting can be overridden per call on the tag its
 
 ## Requirements
 
-You need Statamic 6, PHP 8.2 or later, and a Pulse Analytics account with a site registered for the same domain. The free plan is enough to start: it covers one site and 10,000 events a month, and you do not need a card. Past that, the Business plan starts at 9 euros a month with VAT.
+You need Statamic 6, PHP 8.2 or later, and a Pulse Analytics account with a site registered for the same domain. The free plan is enough to start: it covers 5 sites and 10,000 events a month, and you do not need a card. Past that, the Business plan starts at 9 euros a month with VAT.
 ````
 
 **Media:** the thumbnail and the three screenshots below. No demo URL or video:
@@ -135,7 +135,7 @@ kept outside this repository.
 Same facts as every other public Pulse integration's listing: Pulse Analytics
 is built by Ciphera BV, a company in Belgium; data is hosted in Switzerland;
 it sets no cookies and never stores IP addresses; the tracking script is about
-3 KB gzipped; the free plan covers one site and 10,000 events a month, with no
+3 KB gzipped; the free plan covers 5 sites and 10,000 events a month, with no
 card; Business starts at €9 a month with VAT; every plan has every feature.
 Never a legal claim such as
 "GDPR compliant", "no tracking" or "no consent banner needed", and never a
