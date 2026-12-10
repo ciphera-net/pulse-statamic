@@ -94,6 +94,25 @@ with a comment explaining why that normalisation is safe here and would not
 be if the difference were in an attribute's own serialisation rather than
 inter-tag whitespace.
 
+## 1.2.0, the "Self-hosted server" setting: verified 10-12-2026
+
+`vendor/bin/phpunit` on PHP 8.5.12 (statamic/cms v6.44.2): **OK (38 tests, 88
+assertions)**. `scripts/verify.sh` on a fresh `statamic/statamic` v6.5.5 site
+(statamic/cms v6.44.2, Laravel v13.46.0, `php:8.3-cli`): **16 of 16**, and
+`--mutate` still turns the invalid-domain case red. The new cases: an empty server
+gives the same tag byte for byte; a server gives `<server>/script.js` with
+`data-api="<server>"`; a server wins over the custom API origin; a settings file
+holding a server that is not an https origin renders no tag; and saves the way the
+settings page saves (`scripts/settings-check.php`: `PublishForm::submit()` with the
+blueprint's rules, then the settings file), where http and a path are refused with
+the field's message and a valid address is saved and reaches the page.
+
+🔑 The field's rule is `new Rules\SelfHostedServer`, which only Statamic's own field
+validator understands (`Statamic\Fields\Validator::parse()` builds the object). A plain
+Laravel `Validator::make()` over `$field->rules()`, as the older feature tests do for
+the domain, would read it as an unknown rule, so the new feature tests go through
+`PublishForm::submit()`, the call the settings page makes.
+
 ## `scripts/verify.sh` — run for real against Docker, 14-10-2026: GREEN
 
 Run against a real `statamic/statamic` site (`statamic/cms v6.5.2` the first

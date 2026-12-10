@@ -20,6 +20,15 @@ use Statamic\Tags\Tags;
  *
  *     {{ pulse:tracker domain="example.com" }}
  *
+ * The self-hosted server (Pulse Community Edition) can be set per call too:
+ *
+ *     {{ pulse:tracker server="https://analytics.example.com" }}
+ *
+ * A server that is not an https origin, from a hand-edited settings file or a
+ * tag parameter, renders nothing at all: falling back to Pulse Cloud would
+ * send the visits somewhere the site owner did not choose. The settings page
+ * refuses such a value (Rules\SelfHostedServer).
+ *
  * A template that still passes companion="true" from an older version keeps
  * rendering: the parameter is ignored.
  */
@@ -47,7 +56,13 @@ class PulseTags extends Tags
         $api = (string) $this->params->get('api', $settings->get('api', ''));
         $api = rtrim(trim($api), '/');
 
-        return TagBuilder::buildTag($domain, $api);
+        $server = TagBuilder::normalizeServer((string) $this->params->get('server', $settings->get('server', '')));
+
+        if ($server === null) {
+            return '';
+        }
+
+        return TagBuilder::buildTag($domain, $api, $server);
     }
 
     /**

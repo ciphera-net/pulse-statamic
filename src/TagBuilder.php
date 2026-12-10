@@ -36,6 +36,16 @@ final class TagBuilder
     public const DOMAIN_PATTERN = '/^(?=.{1,253}$)(?!-)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,63}$/';
 
     /**
+     * The host of a self-hosted Pulse server: dot-separated labels of letters,
+     * digits and hyphens.
+     *
+     * Looser than DOMAIN_PATTERN on purpose: a server may sit on an internal
+     * name or an IPv4 address, and it does not have to be a site registered in
+     * Pulse. It still cannot carry a quote, a space, a bracket or a slash.
+     */
+    public const SERVER_HOST_PATTERN = '/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/';
+
+    /**
      * Lower-cases a domain and strips a scheme, path, port and trailing dot.
      *
      * Keeps "www." — the Pulse site may be registered either way and whoever
@@ -60,6 +70,54 @@ final class TagBuilder
     }
 
     /**
+     * Normalises the address of a self-hosted Pulse server (Community Edition).
+     *
+     * Accepts an https origin only: the scheme, a host and an optional port.
+     * One trailing slash is dropped, and the scheme and host are lower-cased,
+     * since both are case-insensitive. Anything else (http, a user name, a
+     * path, a query, a fragment, a port outside 1 to 65535) is refused.
+     *
+     * @return string|null  '' when the setting is empty (Pulse Cloud), the
+     *     origin when it is valid, null when it is not.
+     */
+    public static function normalizeServer(string $input): ?string
+    {
+        $value = trim($input);
+
+        if ($value === '') {
+            return '';
+        }
+
+        if (str_ends_with($value, '/')) {
+            $value = substr($value, 0, -1);
+        }
+
+        if (! preg_match('#^https://([^/?\#@:\s]+)(?::([0-9]{1,5}))?$#i', $value, $matches)) {
+            return null;
+        }
+
+        $host = strtolower($matches[1]);
+
+        if (strlen($host) > 253 || ! preg_match(self::SERVER_HOST_PATTERN, $host)) {
+            return null;
+        }
+
+        $origin = 'https://'.$host;
+
+        if (isset($matches[2]) && $matches[2] !== '') {
+            $port = (int) $matches[2];
+
+            if ($port < 1 || $port > 65535) {
+                return null;
+            }
+
+            $origin .= ':'.$port;
+        }
+
+        return $origin;
+    }
+
+    /**
      * Builds the literal HTML for the tag, ready to echo in a layout.
      *
      * @param  string  $domain  The domain the site is registered under in
@@ -71,14 +129,19 @@ final class TagBuilder
      *     validates will render as given.
      * @param  string  $api  A custom API origin, or '' for the default.
      *     Trailing slashes are not stripped here — callers do that, the same
-     *     place they decide the value came from a trusted setting.
+     *     place they decide the value came from a trusted setting. Not used
+     *     when a self-hosted server is set, because that server receives the
+     *     events.
+     * @param  string  $server  A self-hosted Pulse server already through
+     *     normalizeServer(), or '' for Pulse Cloud. When set, the tag loads
+     *     <server>/script.js and carries data-api="<server>".
      * @return string  One <script> tag. Never a
      *     self-closing tag: a self-closed <script> swallows the rest of the
      *     head in every browser, which is why this always writes an explicit
      *     closing tag rather than leaning on a templating engine's attribute
      *     renderer to decide.
      */
-    public static function buildTag(string $domain = '', string $api = ''): string
+    public static function buildTag(string $domain = '', string $api = '', string $server = ''): string
     {
         $html = '<script defer';
 
@@ -86,11 +149,16 @@ final class TagBuilder
             $html .= ' data-domain="'.htmlspecialchars($domain, ENT_QUOTES, 'UTF-8').'"';
         }
 
+        if ($server !== '') {
+            $api = $server;
+        }
+
         if ($api !== '') {
             $html .= ' data-api="'.htmlspecialchars($api, ENT_QUOTES, 'UTF-8').'"';
         }
 
-        $html .= ' src="'.self::SCRIPT_URL.'"></script>';
+        $src = $server !== '' ? $server.'/script.js' : self::SCRIPT_URL;
+        $html .= ' src="'.htmlspecialchars($src, ENT_QUOTES, 'UTF-8').'"></script>';
 
         return $html;
     }
