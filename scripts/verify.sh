@@ -21,6 +21,12 @@
 #   ./scripts/verify.sh            # pulls statamic/statamic ^6.0 (current)
 #   ./scripts/verify.sh --mutate   # proves the invalid-domain guard is real
 #
+# Since 1.2.0 it also checks the "Self-hosted server" setting: empty gives the
+# same tag byte for byte, set gives <server>/script.js with data-api, a value
+# that is not an https origin gives no tag, and a save the way the settings
+# page saves (scripts/settings-check.php) refuses such a value with the field's
+# message and stores a valid one.
+#
 # Needs Docker. Every container, volume and network this script creates is
 # named "pulse-verify-statamic-*" and nothing else; teardown removes exactly
 # those, by name, and never prunes anything else on the machine.
@@ -139,6 +145,8 @@ CORE='https://js\.ciphera\.net/script\.js'
 
 write_settings() {
   # $1 domain  $2 api  $3 any value = also store the retired `companion` key
+  # $4 server: when given, even empty, the `server` key is written; when absent
+  #    it is left out, as in a settings file written before 1.2.0
   # The exact file FileSettingsRepository reads: resources/addons/<slug>.yaml.
   # Writing it directly is the same mechanism Tools -> Addons saves through —
   # it is not a shortcut around the real persistence path, it is that path,
@@ -148,6 +156,7 @@ write_settings() {
 domain: '$1'
 api: '$2'
 ${3:+companion: true}
+${4+server: '$4'}
 YAML
 }
 
@@ -164,7 +173,9 @@ check() {
   # $, so that artifact failed two real, correct cases. Strip exactly the one
   # trailing separator tr adds; a real multi-tag page still joins with single
   # spaces between tags, unaffected.
-  tags=$(printf '%s' "$html" | grep -oE '<script[^>]*ciphera[^>]*></script>' | tr '\n' ' ')
+  # analytics.example.com is the self-hosted server the cases below use: its
+  # tag names no ciphera host at all.
+  tags=$(printf '%s' "$html" | grep -oE '<script[^>]*(ciphera|analytics\.example)[^>]*></script>' | tr '\n' ' ')
   tags="${tags% }"
   if printf '%s' "$tags" | grep -qE "$2"; then
     echo "    ✅ $1"
@@ -231,6 +242,81 @@ write_settings 'bad" onload="x' ""
 check "an invalid domain is dropped, never injected" \
   "^<script defer src=\"$CORE\"></script>\$" \
   "onload"
+
+# ── The self-hosted server (Pulse Community Edition) ────────────────────────
+# 🔴 Empty must leave the tag byte for byte as it was: the same tag as a
+# settings file with no server key at all.
+write_settings "example.com" "" "" ""
+check "an empty self-hosted server leaves the tag byte for byte as before" \
+  "^<script defer data-domain=\"example\.com\" src=\"$CORE\"></script>\$" \
+  "analytics\.example"
+
+# Written with a trailing slash on purpose: the tag must not carry it.
+SERVER_RE='https://analytics\.example\.com'
+write_settings "example.com" "" "" "https://analytics.example.com/"
+check "a self-hosted server serves the script and receives the events" \
+  "^<script defer data-domain=\"example\.com\" data-api=\"$SERVER_RE\" src=\"$SERVER_RE/script\.js\"></script>\$" \
+  "js\.ciphera\.net"
+
+write_settings "chosen.dev" "https://proxy.example.com" "" "https://analytics.example.com:8443"
+check "with a server set, the server receives the events, not the custom API origin" \
+  "^<script defer data-domain=\"chosen\.dev\" data-api=\"$SERVER_RE:8443\" src=\"$SERVER_RE:8443/script\.js\"></script>\$" \
+  "proxy|js\.ciphera\.net"
+
+# A settings file edited by hand skips the settings page's check, so it can
+# hold a value that is not an https origin. Then there is no tag at all,
+# rather than visits sent to Pulse Cloud. The control is that the page renders.
+write_settings "example.com" "" "" "http://analytics.example.com"
+PAGE=$(curl -s "http://127.0.0.1:${HTTP_PORT}/")
+PAGE_HITS=$(printf '%s' "$PAGE" | grep -cE 'ciphera|analytics\.example' || true)
+if [ "$PAGE_HITS" -eq 0 ] && printf '%s' "$PAGE" | grep -q '</head>'; then
+  echo "    ✅ a server that is not an https origin adds no tag"
+else
+  echo "    ❌ a server that is not an https origin still left $PAGE_HITS reference(s), or the page did not render"
+  FAILURES=$((FAILURES + 1))
+fi
+
+# ── The settings page: a save the way the Control Panel saves ───────────────
+# scripts/settings-check.php makes the two calls AddonSettingsController::update()
+# makes (PublishForm::submit() with the blueprint's rules, then the settings
+# file's save) in the booted site.
+echo "==> saving the setting the way the settings page does"
+write_settings "" "" "" ""
+SERVER_MESSAGE='Enter an https address such as https://analytics.example.com. Only a port may follow the host name.'
+
+# $1 label  $2 value typed  $3 "refused" or "saved"  $4 stored server expected afterwards
+settings_check() {
+  local out verdict
+  out=$(docker exec "$APP_CONTAINER" php /site/.pulse-addon-src/scripts/settings-check.php "$2" 2>&1)
+  verdict=$(printf '%s' "$out" | MESSAGE="$SERVER_MESSAGE" EXPECT="$3" STORED="$4" php -r '
+    $r = json_decode(stream_get_contents(STDIN), true);
+    if (!is_array($r)) { echo "no JSON"; exit; }
+    if (getenv("EXPECT") === "refused") {
+      $ok = $r["saved"] === false && $r["errors"] === [getenv("MESSAGE")];
+    } else {
+      $ok = $r["saved"] === true && $r["errors"] === [];
+    }
+    echo $ok && $r["stored"] === getenv("STORED") ? "ok" : "no";')
+  if [ "$verdict" = "ok" ]; then
+    echo "    ✅ $1"
+  else
+    echo "    ❌ $1"
+    echo "       wanted: $3, stored server '$4'"
+    echo "       got: $(printf '%s' "$out" | head -c 1500)"
+    FAILURES=$((FAILURES + 1))
+  fi
+}
+
+settings_check "the settings page refuses http, with the field's message" "http://analytics.example.com" refused ""
+settings_check "the settings page refuses a path" "https://analytics.example.com/pulse" refused ""
+settings_check "the settings page saves an https origin" "https://analytics.example.com:8443" saved "https://analytics.example.com:8443"
+check "the saved server reaches the page" \
+  "^<script defer data-api=\"$SERVER_RE:8443\" src=\"$SERVER_RE:8443/script\.js\"></script>\$" \
+  "js\.ciphera\.net"
+settings_check "the settings page saves an empty field (Pulse Cloud)" "" saved ""
+check "emptied again, the page carries the Pulse Cloud tag" \
+  "^<script defer src=\"$CORE\"></script>\$" \
+  "analytics\.example"
 
 echo "==> checking the Control Panel carries nothing"
 # Not a guard this addon wrote — README.md's claim is that the Control Panel

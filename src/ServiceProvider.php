@@ -51,6 +51,20 @@ class ServiceProvider extends AddonServiceProvider
                                             'validate' => ['nullable', 'regex:#^https?://#i'],
                                         ],
                                     ],
+                                    [
+                                        'handle' => 'server',
+                                        'field' => [
+                                            'type' => 'text',
+                                            'display' => 'Self-hosted server',
+                                            'instructions' => "Leave this empty to use Pulse Cloud. If you run Pulse Community Edition, enter your server's address, such as `https://analytics.example.com`.",
+                                            'width' => 50,
+                                            // Statamic builds this rule with `new` and shows its
+                                            // message on the settings page. The tag also refuses
+                                            // such a value when it renders, for a settings file
+                                            // edited by hand.
+                                            'validate' => ['nullable', 'new '.Rules\SelfHostedServer::class],
+                                        ],
+                                    ],
                                 ],
                             ],
                         ],

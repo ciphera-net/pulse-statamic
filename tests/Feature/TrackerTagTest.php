@@ -4,6 +4,8 @@ namespace Ciphera\StatamicPulseAnalytics\Tests\Feature;
 
 use Ciphera\StatamicPulseAnalytics\ServiceProvider;
 use Ciphera\StatamicPulseAnalytics\Tags\PulseTags;
+use Illuminate\Validation\ValidationException;
+use Statamic\CP\PublishForm;
 use Statamic\Facades\Addon;
 use Statamic\Facades\Antlers;
 use Statamic\Testing\AddonTestCase;
@@ -221,6 +223,82 @@ final class TrackerTagTest extends AddonTestCase
                 '#^<script [^>]*src="https://js\.ciphera\.net/[^"]+"></script>$#',
                 $line
             );
+        }
+    }
+
+    public function test_an_empty_saved_server_renders_the_tag_byte_for_byte_as_before(): void
+    {
+        $this->setSetting('domain', 'example.com');
+        $this->setSetting('server', '');
+
+        $this->assertSame(
+            '<script defer data-domain="example.com" src="https://js.ciphera.net/script.js"></script>',
+            $this->render('{{ pulse:tracker }}')
+        );
+    }
+
+    public function test_reads_the_saved_server(): void
+    {
+        $this->setSetting('domain', 'example.com');
+        $this->setSetting('api', 'https://proxy.example.com');
+        $this->setSetting('server', 'https://analytics.example.com/');
+
+        $this->assertSame(
+            '<script defer data-domain="example.com" data-api="https://analytics.example.com" src="https://analytics.example.com/script.js"></script>',
+            $this->render('{{ pulse:tracker }}')
+        );
+    }
+
+    public function test_the_server_tag_parameter_overrides_the_saved_setting(): void
+    {
+        $this->setSetting('server', 'https://analytics.example.com');
+
+        $this->assertSame(
+            '<script defer data-api="https://stats.example.org" src="https://stats.example.org/script.js"></script>',
+            $this->render('{{ pulse:tracker server="https://stats.example.org" }}')
+        );
+    }
+
+    public function test_a_saved_server_that_is_not_an_https_origin_renders_nothing(): void
+    {
+        // The settings page refuses this value; a hand-edited settings file
+        // can still hold it. Sending the visits to Pulse Cloud instead would
+        // send them somewhere the site owner did not choose.
+        $this->setSetting('domain', 'example.com');
+        $this->setSetting('server', 'http://analytics.example.com');
+
+        $this->assertSame('', $this->render('{{ pulse:tracker }}'));
+    }
+
+    /**
+     * The settings page saves through PublishForm::submit(), which validates
+     * with Statamic's own field validator (the one that builds `new` rules).
+     */
+    public function test_the_settings_page_refuses_a_server_that_is_not_an_https_origin(): void
+    {
+        $addon = Addon::get($this->getPackage());
+
+        foreach (['http://analytics.example.com', 'https://analytics.example.com/pulse', 'analytics.example.com'] as $value) {
+            try {
+                PublishForm::make($addon->settingsBlueprint())->submit(['domain' => '', 'api' => '', 'server' => $value]);
+                $this->fail("$value was accepted");
+            } catch (ValidationException $e) {
+                $this->assertSame(
+                    ['Enter an https address such as https://analytics.example.com. Only a port may follow the host name.'],
+                    $e->errors()['server'] ?? null,
+                    $value
+                );
+            }
+        }
+    }
+
+    public function test_the_settings_page_accepts_an_https_origin_and_an_empty_server(): void
+    {
+        $addon = Addon::get($this->getPackage());
+
+        foreach (['https://analytics.example.com', 'https://analytics.example.com:8443/', ''] as $value) {
+            $values = PublishForm::make($addon->settingsBlueprint())->submit(['domain' => '', 'api' => '', 'server' => $value]);
+            $this->assertArrayHasKey('server', $values, $value);
         }
     }
 

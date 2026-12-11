@@ -41,6 +41,7 @@ as tag parameters (see below).
 |---|---|---|
 | Domain | empty | The domain this site is registered under in Pulse. Empty means auto-detect. |
 | Custom API origin | empty | Route events through your own proxy origin. Enter the origin only, without a path. |
+| Self-hosted server | empty | Leave this empty to use Pulse Cloud. If you run Pulse Community Edition, enter your server's address, such as `https://analytics.example.com`. |
 
 ### Per-call overrides
 
@@ -50,7 +51,31 @@ whatever is saved in Tools → Addons:
 
 ```antlers
 {{ pulse:tracker domain="example.com" api="https://proxy.example.com" }}
+{{ pulse:tracker server="https://analytics.example.com" }}
 ```
+
+## Pulse Community Edition
+
+Pulse Community Edition is the version of Pulse you run on your own server. To
+send this site's visits there, enter the server's address in **Self-hosted
+server**, for example `https://analytics.example.com`. The tag then loads the
+script from your server and sends the events back to it:
+
+```html
+<script defer data-domain="example.com" data-api="https://analytics.example.com" src="https://analytics.example.com/script.js"></script>
+```
+
+Leave the setting empty to use Pulse Cloud. The tag is then exactly what it was
+before this setting existed.
+
+The address must start with `https://` and may end in a port. The settings page
+refuses a path, a query or anything else after the host name, and says why.
+With a server set, the addon ignores the custom API origin, because your server
+receives the events. If a hand-edited settings file or a `server` parameter on
+the tag holds an address the settings page would refuse, the tag renders
+nothing at all, so the visits never go to Pulse Cloud instead. A
+Content-Security-Policy needs your server's address in `script-src` and
+`connect-src`.
 
 ## Four things worth knowing
 

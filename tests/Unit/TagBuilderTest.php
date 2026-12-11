@@ -127,6 +127,78 @@ final class TagBuilderTest extends TestCase
         $this->assertSame('https://js.ciphera.net/script.js', TagBuilder::SCRIPT_URL);
     }
 
+    public function test_normalize_server_accepts_an_https_origin(): void
+    {
+        $this->assertSame('https://analytics.example.com', TagBuilder::normalizeServer('https://analytics.example.com'));
+        $this->assertSame('https://analytics.example.com', TagBuilder::normalizeServer('https://analytics.example.com/'));
+        $this->assertSame('https://analytics.example.com:8443', TagBuilder::normalizeServer('  HTTPS://Analytics.Example.COM:8443/  '));
+        $this->assertSame('https://192.168.1.10', TagBuilder::normalizeServer('https://192.168.1.10'));
+        $this->assertSame('https://localhost:8443', TagBuilder::normalizeServer('https://localhost:8443'));
+    }
+
+    public function test_normalize_server_treats_empty_as_pulse_cloud(): void
+    {
+        $this->assertSame('', TagBuilder::normalizeServer(''));
+        $this->assertSame('', TagBuilder::normalizeServer('   '));
+    }
+
+    public function test_normalize_server_refuses_anything_but_an_https_origin(): void
+    {
+        $refused = [
+            'http://analytics.example.com',
+            'analytics.example.com',
+            'ftp://analytics.example.com',
+            'https://',
+            'https://analytics.example.com/pulse',
+            'https://analytics.example.com//',
+            'https://analytics.example.com/?a=1',
+            'https://analytics.example.com?a=1',
+            'https://analytics.example.com#top',
+            'https://user@analytics.example.com',
+            'https://analytics.example.com:',
+            'https://analytics.example.com:0',
+            'https://analytics.example.com:65536',
+            'https://-bad.example.com',
+            'https://analytics..example.com',
+            'https://[::1]',
+            'https://analytics.example.com" onload="x',
+            'https://analytics example.com',
+        ];
+
+        foreach ($refused as $value) {
+            $this->assertNull(TagBuilder::normalizeServer($value), $value);
+        }
+    }
+
+    public function test_an_empty_server_leaves_the_tag_byte_for_byte_as_before(): void
+    {
+        $this->assertSame(
+            '<script defer data-domain="example.com" src="https://js.ciphera.net/script.js"></script>',
+            TagBuilder::buildTag('example.com', '', '')
+        );
+        $this->assertSame(TagBuilder::buildTag(''), TagBuilder::buildTag('', '', ''));
+        $this->assertSame(
+            TagBuilder::buildTag('example.com', 'https://proxy.example.com'),
+            TagBuilder::buildTag('example.com', 'https://proxy.example.com', '')
+        );
+    }
+
+    public function test_a_self_hosted_server_serves_the_script_and_receives_the_events(): void
+    {
+        $this->assertSame(
+            '<script defer data-domain="example.com" data-api="https://analytics.example.com" src="https://analytics.example.com/script.js"></script>',
+            TagBuilder::buildTag('example.com', '', 'https://analytics.example.com')
+        );
+    }
+
+    public function test_the_server_takes_precedence_over_a_custom_api_origin(): void
+    {
+        $this->assertSame(
+            '<script defer data-domain="example.com" data-api="https://analytics.example.com:8443" src="https://analytics.example.com:8443/script.js"></script>',
+            TagBuilder::buildTag('example.com', 'https://proxy.example.com', 'https://analytics.example.com:8443')
+        );
+    }
+
     public function test_nothing_it_emits_is_an_inline_script(): void
     {
         // The whole point of a <script src> tag over an inline bootstrap is
